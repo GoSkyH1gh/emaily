@@ -4,13 +4,16 @@ A small Cloudflare Worker that emails you. Each app gets a UUID key, calls one e
 
 ## What the emails look like
 
-![disk usage alert](assets/main.png)
+![disk usage alert from the monitor app](assets/main.png)
 
-Every app gets a core color, random or set at creation. Each email varies the grain, the dissolve edge and the stray pixels around that color:
+Each app has its own core color, random or set at creation. Every email varies the grain, the dissolve edge and the stray pixels around that color:
 
-![certificate warning](assets/variant-1.png)
-
-![backup report](assets/variant-2.png)
+<table border="0" cellpadding="8" cellspacing="0">
+<tr>
+<td><img src="assets/variant-1.png" alt="certificate warning from the certwatch app" width="290"></td>
+<td><img src="assets/variant-2.png" alt="backup report from the backup app" width="290"></td>
+</tr>
+</table>
 
 The header is generated per email from seeded noise and rendered as a table of colored cells. No images, no external assets, about 65 KB per email.
 
