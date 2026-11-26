@@ -58,6 +58,23 @@ function hslToHex(h: number, s: number, l: number): string {
 }
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+// "#rgb"/"#rrggbb"/"rrggbb" -> hue 0-359, or null if invalid / unsaturated (grey)
+export function hexToHue(hex: string): number | null {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  let h = m[1];
+  if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+  const r = parseInt(h.slice(0, 2), 16) / 255, g = parseInt(h.slice(2, 4), 16) / 255, b = parseInt(h.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const d = max - min;
+  if (d < 0.02) return null; // grey: no hue, reject
+  let hue: number;
+  if (max === r) hue = ((g - b) / d) % 6;
+  else if (max === g) hue = (b - r) / d + 2;
+  else hue = (r - g) / d + 4;
+  return Math.round(((hue * 60) + 360) % 360);
+}
+
 // ---- layout ----
 const COLS = 75, SOLID_FLOOR = 6, CW = 8, CH = 8;
 
@@ -75,10 +92,10 @@ const SAT_LOSS = 0.5;
 
 type Cell = { h: number; s: number; baseL: number; dither: number; stray: boolean } | null;
 
-function renderBand(appId: string, salt: string): string {
-  const seed = hash32('emaily:' + appId); // core color: stable per app
+function renderBand(appId: string, salt: string, hueOverride: number | null): string {
+  const seed = hash32('emaily:' + appId); // fallback core color when no hue stored
   const nseed = seed ^ hash32('emaily:salt:' + appId + ':' + salt); // per-email variation
-  const hue0 = seed % 360, drift = 40 + (seed % 50), sat0 = 55 + (seed % 20);
+  const hue0 = hueOverride ?? seed % 360, drift = 40 + (seed % 50), sat0 = 55 + (seed % 20);
   const totalRows = Math.ceil(FADE_CENTER + WAVE_AMP + FADE_SPAN) + 1;
   const colorFadeRows = totalRows - SOLID_FLOOR;
   const grid: Cell[][] = Array.from({ length: totalRows }, () => Array(COLS).fill(null));
@@ -194,13 +211,13 @@ function renderBand(appId: string, salt: string): string {
 const SANS = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 
-export function renderTemplate(opts: { appName: string; subject: string; contentHtml: string; salt: string }): string {
+export function renderTemplate(opts: { appName: string; subject: string; contentHtml: string; salt: string; hue: number | null }): string {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body bgcolor="#e9ebf9" style="margin:0;padding:0;background:#e9ebf9;">
 <div style="padding:24px 16px;">
 <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;">
-${renderBand(opts.appName, opts.salt)}
+${renderBand(opts.appName, opts.salt, opts.hue)}
 <div style="padding:8px 36px 28px 36px;text-align:center;">
 <div style="font-family:${MONO};font-size:11px;letter-spacing:0.12em;color:#5c5c7a;margin-bottom:10px;">${escapeHtml(opts.appName)}</div>
 <h1 style="font-family:${SANS};font-size:22px;font-weight:700;margin:0;color:#17172b;">${escapeHtml(opts.subject)}</h1>

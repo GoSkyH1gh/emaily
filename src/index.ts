@@ -1,4 +1,4 @@
-import { renderTemplate, escapeHtml, stripTags } from "./mail";
+import { renderTemplate, escapeHtml, stripTags, hexToHue } from "./mail";
 import { encryptKey, decryptKey } from "./keys";
 
 export interface Env {
@@ -15,6 +15,7 @@ export interface Env {
 interface AppRow {
   id: string;
   name: string;
+  hue: number | null;
   created_at: number;
   disabled: number;
 }
@@ -111,7 +112,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
   // Only the hash of the app key is stored; lookup is by hash.
   const keyHash = await sha256Hex(token);
   const app = await env.DB.prepare(
-    "SELECT id, name, created_at, disabled FROM apps WHERE key_hash = ?"
+    "SELECT id, name, hue, created_at, disabled FROM apps WHERE key_hash = ?"
   )
     .bind(keyHash)
     .first<AppRow>();
@@ -202,7 +203,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
     textPart = text ?? stripTags(html as string);
   } else {
     const contentHtml = html ?? escapeHtml(text ?? "");
-    htmlPart = renderTemplate({ appName: app.name, subject, contentHtml, salt: sendId });
+    htmlPart = renderTemplate({ appName: app.name, subject, contentHtml, salt: sendId, hue: app.hue });
     textPart = text ?? stripTags(contentHtml);
   }
 
@@ -245,7 +246,7 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
 
   if (parts[1] === "apps" && parts.length === 2 && request.method === "GET") {
     const { results } = await env.DB.prepare(
-      "SELECT id, name, created_at, disabled FROM apps ORDER BY created_at DESC"
+      "SELECT id, name, hue, created_at, disabled FROM apps ORDER BY created_at DESC"
     ).all<AppRow>();
     return json({ apps: results });
   }
@@ -259,14 +260,31 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
     }
     const name = typeof body.name === "string" ? body.name.slice(0, 64) : "";
     if (!name) return json({ error: "name is required" }, 400);
+
+    // Optional color: "#rrggbb" hex or a hue number 0-359. Omitted -> random hue;
+    // the palette constraints in src/mail.ts (sat 55-75, lightness 64->91 with
+    // wash-to-white) keep any hue decent-looking.
+    let hue: number | null = null;
+    if (body.color === undefined || body.color === null) {
+      hue = crypto.getRandomValues(new Uint32Array(1))[0] % 360;
+    } else if (typeof body.color === "number" && Number.isFinite(body.color)) {
+      hue = ((Math.round(body.color) % 360) + 360) % 360;
+    } else if (typeof body.color === "string") {
+      const h = hexToHue(body.color);
+      if (h === null) return json({ error: "color must be #rgb/#rrggbb hex or a hue 0-359 (non-grey)" }, 400);
+      hue = h;
+    } else {
+      return json({ error: "color must be #rgb/#rrggbb hex or a hue 0-359" }, 400);
+    }
+
     const id = crypto.randomUUID();
     const key = crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO apps (id, name, key_hash, key_enc, created_at, disabled) VALUES (?, ?, ?, ?, ?, 0)")
-      .bind(id, name, await sha256Hex(key), await encryptKey(key, env.ADMIN_SECRET as string), nowSeconds())
+    await env.DB.prepare("INSERT INTO apps (id, name, hue, key_hash, key_enc, created_at, disabled) VALUES (?, ?, ?, ?, ?, ?, 0)")
+      .bind(id, name, hue, await sha256Hex(key), await encryptKey(key, env.ADMIN_SECRET as string), nowSeconds())
       .run();
     // Returned here and viewable later via GET /admin/apps/:id/key; at rest the
     // key is only stored encrypted (see key_enc / src/keys.ts).
-    return json({ id, name, key }, 201);
+    return json({ id, name, hue, key }, 201);
   }
 
   if (parts[1] === "apps" && parts.length === 3) {
@@ -277,6 +295,41 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
         .run();
       if (result.meta.changes === 0) return json({ error: "app not found" }, 404);
       return json({ id, disabled: true });
+    }
+    if (request.method === "PATCH") {
+      // Edit name and/or color: PATCH /admin/apps/:id {"name"?: string, "color"?: "#hex"|0-359|null}
+      let body: Record<string, unknown>;
+      try {
+        body = (await request.json()) as Record<string, unknown>;
+      } catch {
+        return json({ error: "invalid JSON body" }, 400);
+      }
+      const sets: string[] = [];
+      const vals: unknown[] = [];
+      if (typeof body.name === "string") {
+        const name = body.name.slice(0, 64);
+        if (!name) return json({ error: "name must be non-empty" }, 400);
+        sets.push("name = ?"); vals.push(name);
+      }
+      if ("color" in body) {
+        if (body.color === null) {
+          sets.push("hue = NULL"); // back to name-derived
+        } else if (typeof body.color === "number" && Number.isFinite(body.color)) {
+          sets.push("hue = ?"); vals.push(((Math.round(body.color as number) % 360) + 360) % 360);
+        } else if (typeof body.color === "string") {
+          const h = hexToHue(body.color);
+          if (h === null) return json({ error: "color must be #rgb/#rrggbb hex or a hue 0-359 (non-grey)" }, 400);
+          sets.push("hue = ?"); vals.push(h);
+        } else {
+          return json({ error: "color must be #rgb/#rrggbb hex, a hue 0-359, or null" }, 400);
+        }
+      }
+      if (sets.length === 0) return json({ error: "nothing to update (name and/or color)" }, 400);
+      vals.push(id);
+      const result = await env.DB.prepare(`UPDATE apps SET ${sets.join(", ")} WHERE id = ?`).bind(...vals).run();
+      if (result.meta.changes === 0) return json({ error: "app not found" }, 404);
+      const row = await env.DB.prepare("SELECT id, name, hue, disabled FROM apps WHERE id = ?").bind(id).first<AppRow>();
+      return json({ app: row });
     }
   }
 
