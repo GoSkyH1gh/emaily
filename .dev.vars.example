@@ -1,0 +1,3 @@
+ADMIN_SECRET=change-me-to-a-long-random-string
+FROM_ADDRESS=alerts@yourdomain.com
+TO_ADDRESS=you@your-personal-email.com

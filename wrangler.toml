@@ -1,0 +1,46 @@
+name = "emaily"
+main = "src/index.ts"
+compatibility_date = "2026-11-25"
+
+# --- Email Sending binding ---
+# Onboard your domain in the dashboard (Compute > Email Service > Email Sending >
+# Onboard Domain; Cloudflare adds the SPF/DKIM/DMARC/MX records for you) and add
+# your personal address as a verified destination (Email Routing > Destination
+# Addresses). No email addresses live in this file: FROM_ADDRESS and TO_ADDRESS
+# are secrets (see bottom) and the Worker only ever sends from the former to the
+# latter, so the recipient is pinned in code.
+#
+# Optional extra platform-level pin: a binding attribute like
+#   destination_address = "you@..."
+# would make the binding itself refuse any other recipient, but it has to live
+# in this file and would be committed with it. To use it without publishing your
+# address, keep it in a non-committed config and deploy with
+#   wrangler deploy --config wrangler.private.toml
+[[send_email]]
+name = "EMAIL"
+
+[vars]
+# Per-app cap on sends per rolling 24h (abuse control for a leaked key).
+RATE_LIMIT_PER_APP_PER_DAY = "100"
+# How long rows in `sends` are kept before the nightly cron deletes them.
+RETENTION_DAYS = "30"
+
+# --- D1 database ---
+# Run: wrangler d1 create emaily     then paste the returned database_id below.
+# Dev:  npm run db:migrate:local     Prod: npm run db:migrate
+[[d1_databases]]
+binding = "DB"
+database_name = "emaily"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# Nightly prune of old `sends` rows (see the scheduled handler in src/index.ts).
+[triggers]
+crons = ["0 3 * * *"]
+
+# --- Secrets (never written to any file, never committed) ---
+# Production: wrangler secret put <NAME>  (stored encrypted by Cloudflare and
+# injected as a plain env var at runtime). Local dev: put them in .dev.vars
+# instead (gitignored). Then:
+#   ADMIN_SECRET   bearer token protecting the /admin/* endpoints
+#   FROM_ADDRESS   e.g. alerts@yourdomain.com (must be on the onboarded domain)
+#   TO_ADDRESS     your verified personal address; the only recipient ever used
