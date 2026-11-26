@@ -1,6 +1,6 @@
 # emaily
 
-A small Cloudflare Worker that emails you. Each app gets a UUID key, calls one endpoint, and the Worker sends the email to your verified address through Cloudflare Email Sending. On the Workers Free plan this costs nothing beyond the domain.
+emaily gives all your apps and projects one endpoint that emails you. Each app gets a UUID key and sends with a single POST; the Worker delivers the message to your verified address through Cloudflare Email Sending. Every email also gets a generated pixel header in the app's color, so alerts look like product emails instead of cron output. On the Workers Free plan this costs nothing beyond the domain.
 
 ## What the emails look like
 
