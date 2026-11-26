@@ -62,6 +62,16 @@ export default {
       if (url.pathname === "/" && request.method === "GET") {
         return json({ ok: true, service: "emaily" });
       }
+      if (url.pathname === "/health" && request.method === "GET") {
+        const secrets = Boolean(env.ADMIN_SECRET && env.FROM_ADDRESS && env.TO_ADDRESS);
+        let db: string = "ok";
+        try {
+          await env.DB.prepare("SELECT 1 FROM apps LIMIT 1").first();
+        } catch (err) {
+          db = `error: ${(err as Error).message}`;
+        }
+        return json({ ok: secrets && db === "ok", secrets, db });
+      }
       if (url.pathname === "/v1/send" && request.method === "POST") {
         return await handleSend(request, env);
       }
@@ -71,7 +81,7 @@ export default {
       return json({ error: "not_found" }, 404);
     } catch (err) {
       console.error("unhandled error", err);
-      return json({ error: "internal_error" }, 500);
+      return json({ error: "internal_error", detail: (err as Error)?.message ?? String(err) }, 500);
     }
   },
 

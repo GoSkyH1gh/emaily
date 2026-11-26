@@ -31,7 +31,7 @@ RETENTION_DAYS = "30"
 [[d1_databases]]
 binding = "DB"
 database_name = "emaily"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "85fb91c1-ea0b-4939-a800-97fdde12a5f7"
 
 # Nightly prune of old `sends` rows (see the scheduled handler in src/index.ts).
 [triggers]
@@ -44,3 +44,8 @@ crons = ["0 3 * * *"]
 #   ADMIN_SECRET   bearer token protecting the /admin/* endpoints
 #   FROM_ADDRESS   e.g. alerts@yourdomain.com (must be on the onboarded domain)
 #   TO_ADDRESS     your verified personal address; the only recipient ever used
+
+
+[observability.logs]
+enabled = true
+invocation_logs = true
