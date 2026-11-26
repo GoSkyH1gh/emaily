@@ -205,7 +205,7 @@ function renderBand(appId: string, salt: string, hueOverride: number | null): st
     flush();
     rowsHtml += `<tr>${tds}</tr>`;
   }
-  return `<table cellpadding="0" cellspacing="0" border="0" width="100%">${rowsHtml}</table>`;
+  return `<table class="emaily-band" cellpadding="0" cellspacing="0" border="0" width="100%">${rowsHtml}</table>`;
 }
 
 const SANS = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
@@ -213,18 +213,31 @@ const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 
 export function renderTemplate(opts: { appName: string; subject: string; contentHtml: string; salt: string; hue: number | null }): string {
   return `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body bgcolor="#e9ebf9" style="margin:0;padding:0;background:#e9ebf9;">
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<style>
+@media (prefers-color-scheme: dark) {
+body { background:#0d0d17 !important; }
+.emaily-card { background:#1b1b2e !important; }
+.emaily-label { color:#9a9ab8 !important; }
+.emaily-title { color:#f2f2fa !important; }
+.emaily-content { color:#c9c9de !important; }
+.emaily-footer { color:#6d6d8f !important; }
+.emaily-band td[bgcolor="#ffffff"] { background:transparent !important; }
+}
+</style></head>
+<body class="emaily-body" bgcolor="#e9ebf9" style="margin:0;padding:0;background:#e9ebf9;">
 <div style="padding:24px 16px;">
-<div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;">
+<div class="emaily-card" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;">
 ${renderBand(opts.appName, opts.salt, opts.hue)}
 <div style="padding:8px 36px 28px 36px;text-align:center;">
-<div style="font-family:${MONO};font-size:11px;letter-spacing:0.12em;color:#5c5c7a;margin-bottom:10px;">${escapeHtml(opts.appName)}</div>
-<h1 style="font-family:${SANS};font-size:22px;font-weight:700;margin:0;color:#17172b;">${escapeHtml(opts.subject)}</h1>
+<div class="emaily-label" style="font-family:${MONO};font-size:11px;letter-spacing:0.12em;color:#5c5c7a;margin-bottom:10px;">${escapeHtml(opts.appName)}</div>
+<h1 class="emaily-title" style="font-family:${SANS};font-size:22px;font-weight:700;margin:0;color:#17172b;">${escapeHtml(opts.subject)}</h1>
 <table align="center" cellpadding="0" cellspacing="0" width="440" style="margin:16px auto 0 auto;"><tr>
-<td style="font-family:${MONO};font-size:13px;line-height:1.7;color:#3f3f5a;text-align:left;">${opts.contentHtml}</td>
+<td class="emaily-content" style="font-family:${MONO};font-size:13px;line-height:1.7;color:#3f3f5a;text-align:left;">${opts.contentHtml}</td>
 </tr></table>
-<div style="font-family:${MONO};font-size:10px;color:#8a8aa3;margin-top:22px;">via emaily</div>
+<div class="emaily-footer" style="font-family:${MONO};font-size:10px;color:#8a8aa3;margin-top:22px;">via emaily</div>
 </div></div></div>
 </body></html>`;
 }
