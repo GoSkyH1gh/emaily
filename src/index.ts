@@ -1,3 +1,6 @@
+import { renderTemplate, escapeHtml, stripTags } from "./mail";
+import { encryptKey, decryptKey } from "./keys";
+
 export interface Env {
   EMAIL: SendEmail;
   DB: D1Database;
@@ -124,6 +127,9 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
   const subject = typeof body.subject === "string" ? body.subject : "";
   const text = typeof body.text === "string" ? body.text : undefined;
   const html = typeof body.html === "string" ? body.html : undefined;
+  // raw_html: send the html field as the full message body, unwrapped.
+  // Default: the worker wraps the content in the template from src/mail.ts.
+  const rawHtml = body.raw_html === true;
   const idempotencyKey =
     typeof body.idempotency_key === "string"
       ? body.idempotency_key.slice(0, MAX_IDEMPOTENCY_KEY_CHARS)
@@ -133,6 +139,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
     return json({ error: `subject is required and must be <= ${MAX_SUBJECT_CHARS} chars` }, 400);
   }
   if (!text && !html) return json({ error: "provide text and/or html" }, 400);
+  if (rawHtml && !html) return json({ error: "raw_html: true requires an html field" }, 400);
   const bodyBytes = new TextEncoder().encode(`${text ?? ""}${html ?? ""}`).length;
   if (bodyBytes > MAX_BODY_BYTES) return json({ error: "body too large" }, 413);
 
@@ -188,13 +195,24 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
 
   // from/to are fixed server-side: callers can never choose the recipient or
   // sender. (The only recipient ever used is the TO_ADDRESS secret.)
+  let htmlPart: string;
+  let textPart: string;
+  if (rawHtml) {
+    htmlPart = html as string;
+    textPart = text ?? stripTags(html as string);
+  } else {
+    const contentHtml = html ?? escapeHtml(text ?? "");
+    htmlPart = renderTemplate({ appName: app.name, subject, contentHtml });
+    textPart = text ?? stripTags(contentHtml);
+  }
+
   try {
     const result = await env.EMAIL.send({
       from,
       to,
       subject: `[${app.name}] ${subject}`,
-      ...(text ? { text } : {}),
-      ...(html ? { html } : {}),
+      text: textPart,
+      html: htmlPart,
     });
     await env.DB.prepare("UPDATE sends SET status = 'sent', message_id = ? WHERE id = ?")
       .bind(result.messageId, sendId)
@@ -225,7 +243,7 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
 
   const parts = url.pathname.split("/").filter(Boolean); // ["admin", "apps" | "sends", ...]
 
-  if (parts[1] === "apps" && request.method === "GET") {
+  if (parts[1] === "apps" && parts.length === 2 && request.method === "GET") {
     const { results } = await env.DB.prepare(
       "SELECT id, name, created_at, disabled FROM apps ORDER BY created_at DESC"
     ).all<AppRow>();
@@ -243,10 +261,11 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
     if (!name) return json({ error: "name is required" }, 400);
     const id = crypto.randomUUID();
     const key = crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO apps (id, name, key_hash, created_at, disabled) VALUES (?, ?, ?, ?, 0)")
-      .bind(id, name, await sha256Hex(key), nowSeconds())
+    await env.DB.prepare("INSERT INTO apps (id, name, key_hash, key_enc, created_at, disabled) VALUES (?, ?, ?, ?, ?, 0)")
+      .bind(id, name, await sha256Hex(key), await encryptKey(key, env.ADMIN_SECRET as string), nowSeconds())
       .run();
-    // The raw key is returned exactly once; only its hash is stored.
+    // Returned here and viewable later via GET /admin/apps/:id/key; at rest the
+    // key is only stored encrypted (see key_enc / src/keys.ts).
     return json({ id, name, key }, 201);
   }
 
@@ -267,6 +286,32 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
       .run();
     if (result.meta.changes === 0) return json({ error: "app not found" }, 404);
     return json({ id: parts[2], disabled: false });
+  }
+
+  // View an app's key again (decrypted with ADMIN_SECRET).
+  if (parts[1] === "apps" && parts.length === 4 && parts[3] === "key" && request.method === "GET") {
+    const row = await env.DB.prepare("SELECT key_enc FROM apps WHERE id = ?")
+      .bind(parts[2])
+      .first<{ key_enc: string | null }>();
+    if (!row) return json({ error: "app not found" }, 404);
+    if (!row.key_enc) {
+      return json({ error: "no stored key for this app (created before key storage); rotate it: POST /admin/apps/" + parts[2] + "/rotate" }, 409);
+    }
+    try {
+      return json({ id: parts[2], key: await decryptKey(row.key_enc, env.ADMIN_SECRET as string) });
+    } catch {
+      return json({ error: "could not decrypt stored key (ADMIN_SECRET changed since it was stored?); rotate instead" }, 409);
+    }
+  }
+
+  // Issue a fresh key for an app; the old key stops working immediately.
+  if (parts[1] === "apps" && parts.length === 4 && parts[3] === "rotate" && request.method === "POST") {
+    const newKey = crypto.randomUUID();
+    const result = await env.DB.prepare("UPDATE apps SET key_hash = ?, key_enc = ? WHERE id = ?")
+      .bind(await sha256Hex(newKey), await encryptKey(newKey, env.ADMIN_SECRET as string), parts[2])
+      .run();
+    if (result.meta.changes === 0) return json({ error: "app not found" }, 404);
+    return json({ id: parts[2], key: newKey });
   }
 
   if (parts[1] === "sends" && request.method === "GET") {
