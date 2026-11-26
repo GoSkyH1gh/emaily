@@ -202,7 +202,7 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
     textPart = text ?? stripTags(html as string);
   } else {
     const contentHtml = html ?? escapeHtml(text ?? "");
-    htmlPart = renderTemplate({ appName: app.name, subject, contentHtml });
+    htmlPart = renderTemplate({ appName: app.name, subject, contentHtml, salt: sendId });
     textPart = text ?? stripTags(contentHtml);
   }
 

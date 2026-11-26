@@ -75,24 +75,25 @@ const SAT_LOSS = 0.5;
 
 type Cell = { h: number; s: number; baseL: number; dither: number; stray: boolean } | null;
 
-function renderBand(appId: string): string {
-  const seed = hash32('emaily:' + appId);
+function renderBand(appId: string, salt: string): string {
+  const seed = hash32('emaily:' + appId); // core color: stable per app
+  const nseed = seed ^ hash32('emaily:salt:' + appId + ':' + salt); // per-email variation
   const hue0 = seed % 360, drift = 40 + (seed % 50), sat0 = 55 + (seed % 20);
   const totalRows = Math.ceil(FADE_CENTER + WAVE_AMP + FADE_SPAN) + 1;
   const colorFadeRows = totalRows - SOLID_FLOOR;
   const grid: Cell[][] = Array.from({ length: totalRows }, () => Array(COLS).fill(null));
 
-  const ditherOx = seed & 0xff, ditherOy = (seed >>> 8) & 0xff;
+  const ditherOx = nseed & 0xff, ditherOy = (nseed >>> 8) & 0xff;
 
   const colorAt = (x: number, y: number, stray: boolean, ditherScale: number): Cell => {
     const nx = x / (COLS - 1);
     // Isotropic cell-space noise so color variation never stretches into horizontal bands
-    const hue = hue0 + drift * nx + (noise2(seed ^ 0x3333, x / 14, y / 10) - 0.5) * 24;
-    const sat = clamp(sat0 * (0.78 + 0.44 * noise2(seed ^ 0x6666, x / 10, y / 8)), 0, 100);
-    const lnoise = (noise2(seed ^ 0x4444, x / 12, y / 8) - 0.5) * 7;
+    const hue = hue0 + drift * nx + (noise2(nseed ^ 0x3333, x / 14, y / 10) - 0.5) * 24;
+    const sat = clamp(sat0 * (0.78 + 0.44 * noise2(nseed ^ 0x6666, x / 10, y / 8)), 0, 100);
+    const lnoise = (noise2(nseed ^ 0x4444, x / 12, y / 8) - 0.5) * 7;
 
     // Blue-noise-like dither (IGN + subtle grain) so there are no repeating grid lines
-    const rawDither = (ign(x + ditherOx, y + ditherOy) - 0.5) * 0.8 + (cellNoise(seed ^ 0x9999, x, y) - 0.5) * 0.2;
+    const rawDither = (ign(x + ditherOx, y + ditherOy) - 0.5) * 0.8 + (cellNoise(nseed ^ 0x9999, x, y) - 0.5) * 0.2;
     const dither = rawDither * 5.5 * ditherScale;
 
     // Subtle perceptual balance so ~60deg yellow doesn't blow out brighter than neighbors
@@ -127,8 +128,8 @@ function renderBand(appId: string): string {
 
   for (let x = 0; x < COLS; x++) {
     const nx = x / (COLS - 1);
-    const w1 = clamp((noise2(seed ^ 0xC1, nx * 4.5, 0.5) - 0.5) * 3.2, -1, 1);
-    const w2 = clamp((noise2(seed ^ 0xC2, nx * 11, 0.5) - 0.5) * 3.2, -1, 1);
+    const w1 = clamp((noise2(nseed ^ 0xC1, nx * 4.5, 0.5) - 0.5) * 3.2, -1, 1);
+    const w2 = clamp((noise2(nseed ^ 0xC2, nx * 11, 0.5) - 0.5) * 3.2, -1, 1);
     const fadeStart = FADE_CENTER + (w1 * 0.7 + w2 * 0.3) * WAVE_AMP;
 
     for (let y = 0; y < totalRows; y++) {
@@ -136,11 +137,11 @@ function renderBand(appId: string): string {
       if (y >= SOLID_FLOOR) {
         const rawD = y - fadeStart;
         const rawU = clamp(rawD / FADE_SPAN, 0, 1);
-        const cNoise = clamp((noise2(seed ^ 0xA, x / CLUMP_SIZE, y / CLUMP_SIZE) - 0.5) * 3.2, -1, 1);
+        const cNoise = clamp((noise2(nseed ^ 0xA, x / CLUMP_SIZE, y / CLUMP_SIZE) - 0.5) * 3.2, -1, 1);
         const effD = rawD + cNoise * CLUMP_SHIFT * (1 - 0.55 * rawU);
         const u = clamp(effD / FADE_SPAN, 0, 1);
         p = u <= 0 ? 1 : Math.pow(1 - u, GAMMA);
-        if (cellNoise(seed ^ 0x5157, x, y) >= p) continue;
+        if (cellNoise(nseed ^ 0x5157, x, y) >= p) continue;
       }
 
       const ditherProgress = clamp((y - (fadeStart - 6)) / 13, 0, 1);
@@ -193,21 +194,20 @@ function renderBand(appId: string): string {
 const SANS = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 
-export function renderTemplate(opts: { appName: string; subject: string; contentHtml: string }): string {
-  const ts = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+export function renderTemplate(opts: { appName: string; subject: string; contentHtml: string; salt: string }): string {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body bgcolor="#e9ebf9" style="margin:0;padding:0;background:#e9ebf9;">
 <div style="padding:24px 16px;">
 <div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;">
-${renderBand(opts.appName)}
+${renderBand(opts.appName, opts.salt)}
 <div style="padding:8px 36px 28px 36px;text-align:center;">
 <div style="font-family:${MONO};font-size:11px;letter-spacing:0.12em;color:#5c5c7a;margin-bottom:10px;">${escapeHtml(opts.appName)}</div>
 <h1 style="font-family:${SANS};font-size:22px;font-weight:700;margin:0;color:#17172b;">${escapeHtml(opts.subject)}</h1>
 <table align="center" cellpadding="0" cellspacing="0" width="440" style="margin:16px auto 0 auto;"><tr>
 <td style="font-family:${MONO};font-size:13px;line-height:1.7;color:#3f3f5a;text-align:left;">${opts.contentHtml}</td>
 </tr></table>
-<div style="font-family:${MONO};font-size:10px;color:#8a8aa3;margin-top:22px;">via emaily · ${ts}</div>
+<div style="font-family:${MONO};font-size:10px;color:#8a8aa3;margin-top:22px;">via emaily</div>
 </div></div></div>
 </body></html>`;
 }
