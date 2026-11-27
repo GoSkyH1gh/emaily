@@ -42,10 +42,22 @@ Send an email:
 curl -X POST https://emaily.<subdomain>.workers.dev/v1/send \
   -H "Authorization: Bearer $APP_KEY" \
   -H 'content-type: application/json' \
-  -d '{"subject": "Disk usage above 90%", "text": "db-1 is at 91%", "idempotency_key": "check-1042"}'
+  -d '{"subject": "Disk usage above 90%", "body": {"format": "markdown", "content": "- db-1 is at 91%\n- db-2 is at 88%"}, "idempotency_key": "check-1042"}'
 ```
 
-The fields are `subject` (the title, prefixed with the app name), `text` or `html` (the message), and an optional `idempotency_key`. Retrying with the same key returns the original send. Set `raw_html: true` to send your own HTML as the whole message instead of the template.
+The fields are `subject` (the title, prefixed with the app name), `body` (the message), and an optional `idempotency_key`. Retrying with the same key returns the original send.
+
+`body` is an object:
+
+- `format`: `text`, `html`, `markdown`, or `raw_html`
+  - `text` — plain text, HTML-escaped before rendering
+  - `html` — your HTML, embedded in the template as-is (unsanitized; only send what you trust)
+  - `markdown` — rendered server-side to email-safe, inline-styled HTML with raw HTML escaped. Supports headings, paragraphs, bullet/numbered lists, blockquotes, fenced code blocks, `---`, and inline `code`, **bold**, *italic*, [links](https://example.com)
+  - `raw_html` — `content` is sent as the entire message, bypassing the template
+- `content` — the message (required, non-empty, at most 5 MB)
+- `text` — optional plain-text part. Defaults to `content` for `text`/`markdown`, or to the tags stripped from `content` for `html`/`raw_html`
+
+Every format except `raw_html` is wrapped in the app's branded template.
 
 The response is `{"id", "status", "messageId"}`. The `messageId` shows up in the Email Sending activity log in the dashboard.
 

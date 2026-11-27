@@ -1,4 +1,5 @@
 import { renderTemplate, escapeHtml, stripTags, hexToHue } from "./mail";
+import { renderMarkdown } from "./markdown";
 import { encryptKey, decryptKey } from "./keys";
 
 export interface Env {
@@ -118,30 +119,46 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
     .first<AppRow>();
   if (!app || app.disabled) return json({ error: "invalid or disabled app key" }, 401);
 
-  let body: Record<string, unknown>;
+  let payload: Record<string, unknown>;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    payload = (await request.json()) as Record<string, unknown>;
   } catch {
     return json({ error: "invalid JSON body" }, 400);
   }
 
-  const subject = typeof body.subject === "string" ? body.subject : "";
-  const text = typeof body.text === "string" ? body.text : undefined;
-  const html = typeof body.html === "string" ? body.html : undefined;
-  // raw_html: send the html field as the full message body, unwrapped.
-  // Default: the worker wraps the content in the template from src/mail.ts.
-  const rawHtml = body.raw_html === true;
+  const subject = typeof payload.subject === "string" ? payload.subject : "";
   const idempotencyKey =
-    typeof body.idempotency_key === "string"
-      ? body.idempotency_key.slice(0, MAX_IDEMPOTENCY_KEY_CHARS)
+    typeof payload.idempotency_key === "string"
+      ? payload.idempotency_key.slice(0, MAX_IDEMPOTENCY_KEY_CHARS)
       : null;
+
+  // The message body: { format, content, text? }. format "raw_html" sends
+  // content as the whole message, unwrapped; every other format is wrapped in
+  // the template from src/mail.ts. body.text overrides the derived plain-text
+  // part. markdown is rendered server-side to safe, inline-styled HTML (see
+  // src/markdown.ts); html is embedded as-is, unsanitized.
+  const bodyField = payload.body;
+  if (!bodyField || typeof bodyField !== "object" || Array.isArray(bodyField)) {
+    return json({ error: "body is required: { format, content, text? }" }, 400);
+  }
+  const bodyObj = bodyField as Record<string, unknown>;
+  const format = bodyObj.format as string | undefined;
+  if (format !== "text" && format !== "html" && format !== "markdown" && format !== "raw_html") {
+    return json({ error: "body.format must be one of: text, html, markdown, raw_html" }, 400);
+  }
+  const content = bodyObj.content;
+  if (typeof content !== "string" || !content.trim()) {
+    return json({ error: "body.content is required and must be a non-empty string" }, 400);
+  }
+  const bodyText = bodyObj.text;
+  if (bodyText !== undefined && typeof bodyText !== "string") {
+    return json({ error: "body.text must be a string when provided" }, 400);
+  }
 
   if (!subject || subject.length > MAX_SUBJECT_CHARS) {
     return json({ error: `subject is required and must be <= ${MAX_SUBJECT_CHARS} chars` }, 400);
   }
-  if (!text && !html) return json({ error: "provide text and/or html" }, 400);
-  if (rawHtml && !html) return json({ error: "raw_html: true requires an html field" }, 400);
-  const bodyBytes = new TextEncoder().encode(`${text ?? ""}${html ?? ""}`).length;
+  const bodyBytes = new TextEncoder().encode(content + (bodyText ?? "")).length;
   if (bodyBytes > MAX_BODY_BYTES) return json({ error: "body too large" }, 413);
 
   // Idempotency: replaying the same key returns the original send.
@@ -198,13 +215,16 @@ async function handleSend(request: Request, env: Env): Promise<Response> {
   // sender. (The only recipient ever used is the TO_ADDRESS secret.)
   let htmlPart: string;
   let textPart: string;
-  if (rawHtml) {
-    htmlPart = html as string;
-    textPart = text ?? stripTags(html as string);
+  if (format === "raw_html") {
+    htmlPart = content;
+    textPart = bodyText ?? stripTags(content);
   } else {
-    const contentHtml = html ?? escapeHtml(text ?? "");
+    const contentHtml =
+      format === "markdown" ? renderMarkdown(content) : format === "html" ? content : escapeHtml(content);
     htmlPart = renderTemplate({ appName: app.name, subject, contentHtml, salt: sendId, hue: app.hue });
-    textPart = text ?? stripTags(contentHtml);
+    // For text/markdown the raw content doubles as the plain-text part; for html
+    // the tags are stripped from it.
+    textPart = bodyText ?? (format === "html" ? stripTags(content) : content);
   }
 
   try {

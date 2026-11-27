@@ -208,7 +208,7 @@ function renderBand(appId: string, salt: string, hueOverride: number | null): st
   return `<table class="emaily-band" cellpadding="0" cellspacing="0" border="0" width="100%">${rowsHtml}</table>`;
 }
 
-const SANS = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+export const SANS = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const MONO = "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
 
 export function renderTemplate(opts: { appName: string; subject: string; contentHtml: string; salt: string; hue: number | null }): string {
@@ -225,6 +225,10 @@ body { background:#0d0d17 !important; }
 .emaily-content { color:#c9c9de !important; }
 .emaily-footer { color:#6d6d8f !important; }
 .emaily-band td[bgcolor="#ffffff"] { background:transparent !important; }
+.md-code, .md-pre { background:#262640 !important; }
+.md-quote { border-left-color:#4a4a6e !important; }
+.md-hr { border-top-color:#4a4a6e !important; }
+.md-link { color:#a5b4fc !important; }
 }
 </style></head>
 <body class="emaily-body" bgcolor="#e9ebf9" style="margin:0;padding:0;background:#e9ebf9;">
