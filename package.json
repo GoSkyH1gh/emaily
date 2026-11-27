@@ -10,7 +10,7 @@
     "check": "tsc --noEmit",
     "types": "wrangler types",
     "db:migrate:local": "wrangler d1 migrations apply emaily --local",
-    "db:migrate": "wrangler d1 migrations apply emaily"
+    "db:migrate": "wrangler d1 migrations apply emaily --remote"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261123.1",

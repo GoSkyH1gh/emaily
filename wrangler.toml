@@ -24,6 +24,10 @@ name = "EMAIL"
 RATE_LIMIT_PER_APP_PER_DAY = "100"
 # How long rows in `sends` are kept before the nightly cron deletes them.
 RETENTION_DAYS = "30"
+# The nightly cron also deletes images that were uploaded but never referenced
+# by a send (referenced = 0) and are older than this many days. Referenced
+# images are kept forever so old emails keep rendering.
+IMAGE_ORPHAN_GRACE_DAYS = "7"
 
 # --- D1 database ---
 # Run: wrangler d1 create emaily     then paste the returned database_id below.
